@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Locate Gradle project
         run: |
           if [ -f app/gradlew ]; then echo "DIR=app" >> "$GITHUB_ENV"; else echo "DIR=." >> "$GITHUB_ENV"; fi
