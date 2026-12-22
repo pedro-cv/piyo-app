@@ -9,6 +9,9 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,7 +46,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import bo.piyo.app.R
+import bo.piyo.app.domain.geo.Geo
 import bo.piyo.app.domain.model.LatLng
+import bo.piyo.app.map.MapCamera
 import bo.piyo.app.ui.LocalContainer
 import bo.piyo.app.ui.theme.LocalPiyo
 import kotlinx.coroutines.launch
@@ -149,6 +155,26 @@ fun rememberCenterOnMe(center: (LatLng) -> Unit): () -> Unit {
         }
     }
     return remember(ask) { { ask(true) } }
+}
+
+/** Same curve as MapLibre's camera transitions, so a followed dot stays centred while both move. */
+private val MapEasing = CubicBezierEasing(0f, 0f, 0.25f, 1f)
+
+/**
+ * [target] glided over [MapCamera.ANIMATION_MS] instead of jumping between fixes. A new target mid-way
+ * starts from where the dot is drawn now; the first known position and null are shown at once.
+ */
+@Composable
+fun animatedPosition(target: LatLng?): LatLng? {
+    var shown by remember { mutableStateOf(target) }
+    LaunchedEffect(target) {
+        val from = shown
+        if (target == null || from == null) { shown = target; return@LaunchedEffect }
+        animate(0f, 1f, animationSpec = tween(MapCamera.ANIMATION_MS, easing = MapEasing)) { f, _ ->
+            shown = Geo.lerp(from, target, f)
+        }
+    }
+    return shown
 }
 
 fun appSettingsIntent(ctx: Context): Intent =
