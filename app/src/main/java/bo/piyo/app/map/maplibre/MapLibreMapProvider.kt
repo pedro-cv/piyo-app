@@ -18,8 +18,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import bo.piyo.app.domain.model.LatLng
 import bo.piyo.app.domain.model.Place
+import bo.piyo.app.map.MapCamera
 import bo.piyo.app.map.MapContent
 import bo.piyo.app.map.MapDrag
+import bo.piyo.app.map.MapLine
 import bo.piyo.app.map.MapPoint
 import bo.piyo.app.map.MapProvider
 import org.maplibre.android.MapLibre
@@ -126,7 +128,8 @@ class MapLibreMapProvider(
                         holder.map = map
                         map.uiSettings.isAttributionEnabled = true
                         map.uiSettings.isLogoEnabled = false
-                        holder.loadStyle(map, styleFor(content.darkTheme), if (content.darkTheme) "dark" else "light") { holder.apply(content) }
+                        holder.latest = content
+                        holder.loadStyle(map, styleFor(content.darkTheme), if (content.darkTheme) "dark" else "light")
                         map.addOnMapClickListener { p -> onTap?.invoke(LatLng(p.latitude, p.longitude)); onTap != null }
                         map.addOnCameraIdleListener { val c = map.cameraPosition.target; if (c != null) onCameraIdle?.invoke(LatLng(c.latitude, c.longitude)) }
                     }
@@ -137,7 +140,8 @@ class MapLibreMapProvider(
                 val wanted = if (content.darkTheme) "dark" else "light"
                 val m = holder.map
                 if (m != null && holder.theme != wanted && holder.theme != "") {
-                    holder.loadStyle(m, styleFor(content.darkTheme), wanted) { holder.apply(content) }
+                    holder.latest = content
+                    holder.loadStyle(m, styleFor(content.darkTheme), wanted)
                 } else holder.apply(content)
             },
         )
@@ -159,8 +163,12 @@ class MapLibreMapProvider(
 
     /** Keeps the MapLibre objects outside composition and pushes [MapContent] into the sources. */
     private class Holder {
-        /** Loads a style and recreates the Piyo sources/layers on top of it. */
-        fun loadStyle(map: MapLibreMap, builder: Style.Builder, themeName: String, onReady: (Style) -> Unit) {
+        /**
+         * Loads a style and recreates the Piyo sources/layers on top of it, then draws the newest [latest].
+         * Content that arrives while the style loads (e.g. the first location fix right after the theme
+         * flips to dark) is only stored, so drawing [latest] here — not a copy captured at load time — keeps it.
+         */
+        fun loadStyle(map: MapLibreMap, builder: Style.Builder, themeName: String) {
             theme = themeName
             style = null
             map.setStyle(builder) { st ->
@@ -217,7 +225,8 @@ class MapLibreMapProvider(
                 ))
                 registered.clear()
                 lastCamera = null
-                onReady(st)
+                lastLines = null
+                latest?.let { apply(it) }
             }
         }
 
@@ -294,30 +303,39 @@ class MapLibreMapProvider(
         var dragging = false
         var theme: String = ""
         private var lastCamera: Any? = null
+        private var lastLines: List<MapLine>? = null
+        /** Newest content handed to the map; drawn again once a (re)loaded style is ready. */
+        var latest: MapContent? = null
 
         fun apply(content: MapContent) {
+            latest = content
             val m = map ?: return
             val s = style ?: return
             if (lastCamera != content.camera) {
+                val firstMove = lastCamera == null
                 lastCamera = content.camera
                 val fit = content.camera.fit
-                if (fit != null && fit.size >= 2) {
+                val update = if (fit != null && fit.size >= 2) {
                     // Frame the geometry; the bottom padding keeps it above the collapsed sheet.
                     val b = org.maplibre.android.geometry.LatLngBounds.Builder()
                     fit.forEach { b.include(org.maplibre.android.geometry.LatLng(it.lat, it.lng)) }
                     val d = density
-                    m.moveCamera(CameraUpdateFactory.newLatLngBounds(b.build(), (32 * d).toInt(), (110 * d).toInt(), (32 * d).toInt(), (190 * d).toInt()))
+                    CameraUpdateFactory.newLatLngBounds(b.build(), (32 * d).toInt(), (110 * d).toInt(), (32 * d).toInt(), (190 * d).toInt())
                 } else {
-                    m.moveCamera(CameraUpdateFactory.newLatLngZoom(org.maplibre.android.geometry.LatLng(content.camera.center.lat, content.camera.center.lng), content.camera.zoom))
+                    CameraUpdateFactory.newLatLngZoom(org.maplibre.android.geometry.LatLng(content.camera.center.lat, content.camera.center.lng), content.camera.zoom)
                 }
+                if (content.camera.animate && !firstMove) m.animateCamera(update, MapCamera.ANIMATION_MS) else m.moveCamera(update)
             }
-            val lines = content.lines.filter { it.points.size >= 2 }.map { l ->
-                Feature.fromGeometry(LineString.fromLngLats(l.points.map { Point.fromLngLat(it.lng, it.lat) })).apply {
-                    addStringProperty("color", hex(l.color.toArgb()))
-                    addBooleanProperty("dashed", l.dashed)
+            if (lastLines != content.lines) {
+                lastLines = content.lines
+                val lines = content.lines.filter { it.points.size >= 2 }.map { l ->
+                    Feature.fromGeometry(LineString.fromLngLats(l.points.map { Point.fromLngLat(it.lng, it.lat) })).apply {
+                        addStringProperty("color", hex(l.color.toArgb()))
+                        addBooleanProperty("dashed", l.dashed)
+                    }
                 }
+                s.getSourceAs<GeoJsonSource>(SRC_LINES)?.setGeoJson(FeatureCollection.fromFeatures(lines))
             }
-            s.getSourceAs<GeoJsonSource>(SRC_LINES)?.setGeoJson(FeatureCollection.fromFeatures(lines))
             // Halos first so they sit under every dot (same source, separate features).
             val halos = content.points.mapNotNull { p ->
                 val acc = p.accuracyM?.takeIf { p.kind == MapPoint.Kind.USER && it > 0f } ?: return@mapNotNull null

@@ -43,9 +43,20 @@ class MapDrag(val onStart: (LatLng, Double) -> Boolean, val onMove: (LatLng) -> 
 /**
  * Camera: a center/zoom, or when [fit] has at least two points, the view that frames them (padding left to the
  * provider). The map moves whenever the camera value changes; [seq] makes a repeated request ("centrar" again
- * after the user panned) a new value: buttons pass `seq = camera.seq + 1`.
+ * after the user panned) a new value: buttons pass `seq = camera.seq + 1`. [animate] eases to the new view
+ * over [ANIMATION_MS] instead of jumping.
  */
-data class MapCamera(val center: LatLng, val zoom: Double, val fit: List<LatLng>? = null, val seq: Int = 0)
+data class MapCamera(
+    val center: LatLng,
+    val zoom: Double,
+    val fit: List<LatLng>? = null,
+    val seq: Int = 0,
+    val animate: Boolean = false,
+) {
+    companion object {
+        const val ANIMATION_MS = 1_000
+    }
+}
 
 data class MapContent(
     val camera: MapCamera,

@@ -92,6 +92,10 @@ object Geo {
         return total
     }
 
+    /** The point [fraction] of the way from [from] to [to] (0 = [from], 1 = [to]); linear, fine at city scale. */
+    fun lerp(from: LatLng, to: LatLng, fraction: Float): LatLng =
+        LatLng(from.lat + (to.lat - from.lat) * fraction, from.lng + (to.lng - from.lng) * fraction)
+
     fun walkMinutes(meters: Double): Int = (meters / 75.0).roundToInt().coerceAtLeast(1) // 4.5 km/h
     fun rideMinutes(meters: Double): Int = (meters / 300.0).roundToInt().coerceAtLeast(1) // 18 km/h
 

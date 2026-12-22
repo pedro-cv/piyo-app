@@ -28,7 +28,7 @@ interface LocationProvider {
     /** Accuracy radius of [position] in metres (68 % confidence), null when unknown. Drawn as a halo. */
     val accuracyM: StateFlow<Float?>
     val label: Flow<String>
-    /** True while [startTracking] is active (live GPS updates for an ongoing trip). */
+    /** True while [startTracking] is active (live GPS updates while a route or trip is on screen). */
     val tracking: StateFlow<Boolean>
     fun hasPermission(): Boolean
     /** True when the user granted precise location; with approximate only, fixes are off by up to ~3 km. */
@@ -37,7 +37,7 @@ interface LocationProvider {
     fun refresh()
     /** A fresh fix (up to [timeoutMs]), also published to [position]; the best known one if none comes. */
     suspend fun locate(timeoutMs: Long = 8_000): LatLng?
-    /** Continuous updates every few seconds / metres while a trip is active. No-op without permission. */
+    /** Continuous updates every few seconds / metres while a route or trip is on screen. No-op without permission. */
     fun startTracking()
     fun stopTracking()
     /**
@@ -53,7 +53,7 @@ interface LocationProvider {
  * than 30 minutes is not shown. [refresh] shows the best recent fix at once and asks every enabled provider
  * (fused on Android 12+, GPS, network) for a fresh one; the most accurate answer wins. Without permission the
  * position stays null: callers fall back to the city centre themselves and no "you are here" dot is drawn.
- * An active trip turns on live updates (2 s / 3 m) until "Terminar viaje"; they pause while the app is in
+ * The route screen and an active trip turn on live updates (2 s / 3 m); they pause while the app is in
  * the background. Positions are kept in memory only.
  */
 class AndroidLocationProvider(private val context: Context) : LocationProvider {
